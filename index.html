@@ -44,13 +44,21 @@
   <ul class="seals" id="seals" aria-label="Approvals"></ul>
   <p id="deadline"></p>
   <p><a id="escrowLink" target="_blank" rel="noopener">See the locked account on Stellar</a></p>
-  <dl id="parties"></dl>
+  <h2>HoldAm Trust Protocol</h2>
+  <div class="pair"><button class="alt" id="seeRelease">Pay seller</button><button class="alt" id="seeRefund">Refund buyer</button></div>
+  <svg id="orbit" viewBox="0 0 320 260" role="img" aria-labelledby="need"><line id="l0" x1="160" y1="125" x2="160" y2="40"/><g id="n0"><circle cx="160" cy="40" r="36"/><text x="160" y="45">Buyer</text></g><line id="l1" x1="160" y1="125" x2="52" y2="212"/><g id="n1"><circle cx="52" cy="212" r="36"/><text x="52" y="217">Seller</text></g><line id="l2" x1="160" y1="125" x2="268" y2="212"/><g id="n2"><circle cx="268" cy="212" r="36"/><text x="268" y="217">Referee</text></g><circle class="core" cx="160" cy="125" r="33"/><text id="count" x="160" y="131">0/2</text></svg>
+  <p id="need" aria-live="polite"></p>
+  <div id="parties"></div>
   <div id="tabs"></div>
   <p id="who"></p>
   <p id="guide"></p>
   <div id="actions"></div>
   <button id="new" class="alt">New order</button>
 </section>
+<section><h2>Dispute center</h2><div id="case"></div>
+<label id="whyLabel">What went wrong?<input id="why" maxlength="140" placeholder="e.g. Wrong size delivered"></label>
+<button class="alt" id="raise">Sign and send this statement</button></section>
+<section><h2>Proof</h2><p id="proof"></p><button class="alt" id="check">Check the lock on Stellar now</button><button class="alt" id="copy">Copy proof</button></section>
 <section><h2>Timeline on Stellar</h2><ol id="timeline"></ol></section></div>
 <section class="plain"><h2>Messages</h2><div id="log" aria-live="polite">Nothing yet.</div></section>
 <div id="busy" role="status">Talking to Stellar. Keep this page open.</div>

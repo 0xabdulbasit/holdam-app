@@ -152,6 +152,64 @@ async function timeline() {
   } catch { $('timeline').replaceChildren(el('li', 'Could not load the timeline. Use the Stellar link above.')); }
 }
 
+let picked = '';
+const caseKey = () => 'holdam-case-' + order.escrow;
+const statement = (who, why) => S.hash(JSON.stringify(['holdam-dispute', order.escrow, who, why]));
+// A statement counts only if the named participant's key signed it for this order.
+function readCase(c) {
+  try {
+    const sig = S.hash('x').constructor.from(c.sig, 'hex');
+    return S.Keypair.fromPublicKey(order.keys[c.role]).verify(statement(c.role, c.why), sig) ? c : null;
+  } catch { return null; }
+}
+async function raise() {
+  const why = $('why').value.trim();
+  if (!why) throw new Error('Say what went wrong first.');
+  store.set(caseKey(), { role, why, sig: pairFor(order.keys[role]).sign(statement(role, why)).toString('hex') });
+  render();
+  await share(shareLink());
+}
+async function check() {
+  if (closed) { log('This escrow is closed. Use the timeline receipts.'); return; }
+  const ok = core.verify(order, await server.loadAccount(order.escrow));
+  log(ok ? 'Checked on Stellar: each person has 1 signing weight, 2 are needed, and the escrow has no key of its own.' : 'WARNING: the lock does not match this order. Do not trust it.');
+}
+function tick() {
+  if (!order) return;
+  const left = order.deadline - Math.floor(Date.now() / 1000);
+  const d = Math.floor(left / 86400), h = Math.floor(left % 86400 / 3600), m = Math.floor(left % 3600 / 60);
+  const soon = left < 3600;
+  $('deadline').className = !closed && soon ? 'warn' : '';
+  $('deadline').textContent = closed ? 'Order closed. No deadline applies.' :
+    left > 0 ? `${soon ? 'Deadline close: ' : 'Refund opens in '}${d}d ${h}h ${m}m ${left % 60}s. After that, anyone can send the buyer’s refund.` :
+    'Deadline passed. The refund is not automatic: someone must tap Refund after deadline. Until then, two people can still pay the seller.';
+}
+function trust() {
+  const signed = { Release: core.signedBy(order, txs.Release), Refund: core.signedBy(order, txs.Refund) };
+  const kind = (closed && outcome) || picked || (signed.Refund.length > signed.Release.length ? 'Refund' : 'Release');
+  const who = signed[kind], goal = kind === 'Release' ? 'pay the seller' : 'refund the buyer';
+  ROLES.forEach((r, i) => ['n', 'l'].forEach(p => $(p + i).classList.toggle('on', who.includes(r))));
+  $('count').textContent = closed ? '✓' : Math.min(who.length, 2) + '/2';
+  ['Release', 'Refund'].forEach(k => $('see' + k).setAttribute('aria-pressed', k === kind));
+  $('need').textContent = closed ? (DONE[outcome] || 'Closed') + '. See the receipt below.' :
+    who.length >= 2 ? 'Threshold reached to ' + goal + '. Waiting for Stellar.' :
+    who.length ? `${who[0]} approved to ${goal}. One of ${ROLES.filter(r => r !== who[0]).join(' or ')} must also approve.` :
+    'No approvals yet. Any two can ' + goal + '.';
+  $('parties').replaceChildren(...ROLES.map(r => {
+    const key = order.keys[r], seen = saved().filter(x => { try { return decode(x.o).keys[r] === key; } catch { return false; } }).length;
+    const said = ['Release', 'Refund'].filter(k => signed[k].includes(r)).map(k => k === 'Release' ? 'approved paying seller' : 'approved refund').join(', ');
+    const row = el('p', `${r}${keys[key] ? ' (this phone)' : ''}: ${said || (closed ? 'see receipt' : 'no approval seen here')}. In ${seen} order(s) saved on this phone. `);
+    row.append(el('a', short(key), { href: EXPLORER + 'account/' + key, target: '_blank', rel: 'noopener' }));
+    return row;
+  }));
+  const c = readCase(store.get(caseKey()));
+  $('case').replaceChildren(el('p', c ? `${c.role} raised: “${c.why}” (signature verified)` : 'No dispute on this phone.'),
+    el('p', closed ? 'The order is closed, so no action remains.' : c ? 'Next: the referee hears both sides. Money moves only with two approvals, or by the deadline refund. A statement alone moves nothing.' : 'Raising one records a signed statement and shares it by link. It is not stored on Stellar and does not freeze the money or stop the deadline.'));
+  $('why').disabled = $('raise').disabled = busy || closed || !role;
+  $('proof').textContent = `Status: ${closed ? DONE[outcome] || 'Closed' : 'Locked'}. Escrow account (not a smart contract): ${order.escrow}`;
+  tick();
+}
+
 async function openOrder() {
   const params = new URLSearchParams(location.hash.slice(1));
   if (!params.get('o')) return;
@@ -167,6 +225,10 @@ async function openOrder() {
   const kind = params.get('k');
   if (kind === 'Release' || kind === 'Refund') txs[kind] = core.readSigned(order, kind, params.get('x'));
   role = ROLES.find(r => keys[order.keys[r]]) || null;
+  const c = params.get('d');
+  if (c) { let got = null; try { got = readCase(decode(c)); } catch { /* bad link */ }
+    if (got) store.set(caseKey(), got); else log('A dispute statement in this link failed verification and was ignored.'); }
+  picked = '';
   remember(); show('order'); await timeline();
 }
 
@@ -195,7 +257,7 @@ async function steal() {
 }
 
 const shareLink = (kind) => location.origin + location.pathname + '#' +
-  new URLSearchParams(kind ? { o: encode(order), k: kind, x: txs[kind].toXDR() } : { o: encode(order) });
+  new URLSearchParams({ o: encode(order), ...(kind && { k: kind, x: txs[kind].toXDR() }), ...(store.get(caseKey()) && { d: encode(store.get(caseKey())) }) });
 
 async function share(link) {
   if (navigator.share) await navigator.share({ title: 'HoldAm order', url: link });
@@ -214,8 +276,6 @@ function render() {
   if (!order) return;
 
   $('summary').textContent = `${order.item}: ₦${order.naira.toLocaleString()} (${order.amount} test XLM)`;
-  $('deadline').textContent = closed ? 'Check the Stellar link below for the record.' :
-    'Automatic refund available after ' + new Date(order.deadline * 1000).toLocaleString();
   $('escrowLink').href = EXPLORER + 'account/' + order.escrow;
 
   const mine = ROLES.filter(r => keys[order.keys[r]]);
@@ -239,6 +299,7 @@ function render() {
     Referee: 'Hear both sides, then approve the fair outcome. Your approval plus one other decides it.'
   }[role] || '';
 
+  trust();
   const actions = [];
   for (const kind of ['Release', 'Refund']) {
     const signers = core.signedBy(order, txs[kind]);
@@ -279,6 +340,14 @@ if (window.StellarSdk) {
     flow.dataset.at = v;
     $('demoText').textContent = { 0: 'Buyer’s money is now locked.', 50: 'Two approved: the seller is paid.', '-1': 'Two approved: the buyer gets it back.' }[v];
   }; });
+  ['Release', 'Refund'].forEach(k => { $('see' + k).onclick = () => { picked = k; render(); }; });
+  $('raise').onclick = () => run(raise);
+  $('check').onclick = () => run(check);
+  $('copy').onclick = () => run(async () => {
+    await navigator.clipboard.writeText([$('proof').textContent, ...[...document.querySelectorAll('#timeline a')].map(a => a.href)].join('\n'));
+    log('Proof copied.');
+  });
+  setInterval(tick, 1000);
   show('home');
   run(openOrder);
 } else {
