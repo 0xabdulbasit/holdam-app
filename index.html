@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HoldAm - your money waits until two people agree</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<h1>HoldAm</h1>
+<p class="lead">Buying from an online vendor? Don't just send the money and hope.</p>
+<ol>
+  <li><b>Lock</b> the price on Stellar.</li>
+  <li><b>Receive</b> your item and check it.</li>
+  <li><b>Any 2 of 3</b> (buyer, seller, referee) release or refund. If nobody acts, it can go back to the buyer after a deadline.</li>
+</ol>
+<p class="note">Testnet demo: no real money. ₦500 = 1 test XLM is a fixed demo rate.</p>
+
+<section class="setup">
+  <h2>Selling or refereeing?</h2>
+  <button id="getCode" class="alt">Get my code</button>
+  <input id="code" readonly aria-label="My code">
+</section>
+
+<section class="setup">
+  <h2>Buying</h2>
+  <label>Item <input id="item" maxlength="60" value="Black sneakers, size 43"></label>
+  <label>Price in ₦ <input id="naira" type="number" value="25000" min="500" step="500"></label>
+  <label>Refund deadline
+    <select id="wait">
+      <option value="300">5 minutes (demo)</option>
+      <option value="86400">1 day</option>
+      <option value="604800">7 days</option>
+    </select>
+  </label>
+  <label>Seller's code <input id="seller" placeholder="Empty = one-phone demo"></label>
+  <label>Referee's code <input id="referee" placeholder="Empty = one-phone demo"></label>
+  <button id="create">Lock the money</button>
+</section>
+
+<section id="order" hidden>
+  <h2 id="summary"></h2>
+  <p id="deadline"></p>
+  <p><a id="escrowLink" target="_blank" rel="noopener">See the locked account on Stellar</a></p>
+  <div id="tabs"></div>
+  <p id="who"></p>
+  <div id="actions"></div>
+  <button id="new" class="alt">New order</button>
+</section>
+
+<section><h2>Activity</h2><div id="log" aria-live="polite">Nothing yet.</div></section>
+
+<section>
+  <h2>What this can't do</h2>
+  <ul>
+    <li>Stellar can't see a delivery. People decide; the network only enforces the rule.</li>
+    <li>The referee must be someone both sides trust.</li>
+    <li>Delivered but the buyer is silent? The seller needs the referee <b>before</b> the deadline.</li>
+  </ul>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/stellar-sdk/13.3.0/stellar-sdk.min.js"></script>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
