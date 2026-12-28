@@ -5,7 +5,7 @@ const NAIRA_PER_XLM = 500; // fixed demo rate, not a market price
 const $ = id => document.getElementById(id);
 let S, server, core;
 let keys = {};   // secrets held by THIS device, by public key
-let order = null, txs = {}, role = null, busy = false, closed = false;
+let order = null, txs = {}, role = null, busy = false, closed = false, outcome = '';
 
 const store = {
   get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
@@ -58,7 +58,7 @@ async function createOrder() {
   const naira = Number($('naira').value);
   const amount = Math.round(naira / NAIRA_PER_XLM);
   if (!item) throw new Error('Say what you are buying.');
-  if (!Number.isInteger(naira) || amount < 1 || amount > 5000) throw new Error('Price must be between ₦500 and ₦2,500,000.');
+  if (!Number.isInteger(naira) || naira % NAIRA_PER_XLM || amount < 1 || amount > 5000) throw new Error('Price must be ₦500 to ₦2,500,000, in steps of ₦500.');
   const typed = [$('seller').value.trim(), $('referee').value.trim()];
   if (Boolean(typed[0]) !== Boolean(typed[1])) throw new Error('Enter both codes, or leave both empty for a one-phone demo.');
   if (typed[0] && !typed.every(k => S.StrKey.isValidEd25519PublicKey(k))) throw new Error('A code is not valid.');
@@ -103,15 +103,24 @@ async function createOrder() {
   await openOrder();
 }
 
+// A closed account keeps its history, so anyone can check how it ended.
+async function readOutcome(o) {
+  const { records } = await server.operations().forAccount(o.escrow).order('desc').limit(20).call();
+  if (records.some(r => r.type === 'payment' && r.from === o.escrow && r.to === o.keys.Seller)) return 'Release';
+  if (records.some(r => r.type === 'account_merge' && r.account === o.escrow && r.into === o.keys.Buyer)) return 'Refund';
+  return '';
+}
+
 async function openOrder() {
   const params = new URLSearchParams(location.hash.slice(1));
   if (!params.get('o')) return;
   const next = decode(params.get('o'));
-  closed = false;
+  closed = false; outcome = '';
   let account;
   try { account = await server.loadAccount(next.escrow); }
   catch (e) { if (e?.response?.status !== 404) throw e; closed = true; }
   if (account && !core.verify(next, account)) throw new Error('This order link does not match what is on Stellar. Do not trust it.');
+  if (closed) outcome = await readOutcome(next);
   order = next;
   txs = { Release: core.ending(order, 'Release'), Refund: core.ending(order, 'Refund') };
   const kind = params.get('k');
@@ -119,9 +128,9 @@ async function openOrder() {
   role = ROLES.find(r => keys[order.keys[r]]) || null;
 }
 
-async function submit(tx, message) {
+async function submit(tx, message, kind) {
   const result = await server.submitTransaction(tx);
-  closed = true;
+  closed = true; outcome = kind;
   log(message, result.hash);
 }
 
@@ -130,7 +139,7 @@ async function approve(kind) {
   tx.sign(pairFor(order.keys[role]));
   const signers = core.signedBy(order, tx);
   if (signers.length < 2) { log(role + ' approved. One more person is needed.'); return; }
-  await submit(tx, kind === 'Release' ? 'Seller paid.' : 'Buyer refunded.');
+  await submit(tx, kind === 'Release' ? 'Seller paid.' : 'Buyer refunded.', kind);
 }
 
 async function steal() {
@@ -158,10 +167,11 @@ function render() {
   document.querySelectorAll('.setup').forEach(n => { n.hidden = !!order; });
   $('create').disabled = $('getCode').disabled = busy;
   $('order').hidden = !order;
+  document.body.classList.toggle('busy', busy);
   if (!order) return;
 
   $('summary').textContent = `${order.item}: ₦${order.naira.toLocaleString()} (${order.amount} test XLM)`;
-  $('deadline').textContent = closed ? 'This order is closed.' :
+  $('deadline').textContent = closed ? 'Check the Stellar link below for the record.' :
     'Automatic refund available after ' + new Date(order.deadline * 1000).toLocaleString();
   $('escrowLink').href = EXPLORER + 'account/' + order.escrow;
 
@@ -170,16 +180,24 @@ function render() {
     button(r, () => { role = r; render(); }, { className: r === role ? '' : 'alt', disabled: false })) : []));
   $('who').textContent = role ? 'You are the ' + role + '.' : 'This phone has no key for this order. You can only watch.';
 
+  const done = { Release: 'Closed: seller paid', Refund: 'Closed: buyer refunded' };
+  const approvals = ['Release', 'Refund'].map(k => core.signedBy(order, txs[k]));
+  $('status').textContent = closed ? done[outcome] || 'Closed' :
+    approvals.some(a => a.length) ? 'Locked, waiting for a second approval' : 'Money locked';
+  const signed = outcome ? core.signedBy(order, txs[outcome]) : approvals.flat();
+  $('seals').replaceChildren(...ROLES.map(r => el('li', r, { className: signed.includes(r) ? 'on' : '' })));
+
   const actions = [];
   for (const kind of ['Release', 'Refund']) {
     const signers = core.signedBy(order, txs[kind]);
     const label = kind === 'Release' ? 'pay the seller' : 'refund the buyer';
     if (signers.length) actions.push(el('p', signers.join(' and ') + ' approved: ' + label));
+    if (signers.length >= 2 && !closed) actions.push(button('Send again: ' + label, () => run(() => submit(txs[kind], 'Sent.', kind))));
     if (role && !signers.includes(role)) actions.push(button('Approve: ' + label, () => run(() => approve(kind))));
     if (signers.length === 1 && mine.length === 1) actions.push(button('Send my approval', () => run(() => share(shareLink(kind))), { className: 'alt' }));
   }
   if (role) actions.push(button('Try to take the money alone', () => run(steal), { className: 'danger' }));
-  actions.push(button('Refund after deadline', () => run(() => submit(core.timeoutRefund(order), 'Deadline passed. Buyer refunded.')), { className: 'alt' }));
+  actions.push(button('Refund after deadline', () => run(() => submit(core.timeoutRefund(order), 'Deadline passed. Buyer refunded.', 'Refund')), { className: 'alt' }));
   actions.push(button('Share this order', () => run(() => share(shareLink())), { className: 'alt', disabled: busy }));
   $('actions').replaceChildren(...actions);
 }
