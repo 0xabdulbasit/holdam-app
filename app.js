@@ -111,6 +111,47 @@ async function readOutcome(o) {
   return '';
 }
 
+const DONE = { Release: 'Seller paid', Refund: 'Buyer refunded' };
+const saved = () => store.get('holdam-orders') || [];
+const short = k => k.slice(0, 5) + '…' + k.slice(-5);
+
+function show(view) {
+  document.querySelectorAll('[data-view]').forEach(n => { n.hidden = n.dataset.view !== view; });
+  document.querySelectorAll('nav button').forEach(n => n.setAttribute('aria-current', n.dataset.go === view));
+  if (view === 'orders') listOrders();
+  if (view === 'wallet') wallet().catch(e => log(explain(e)));
+  scrollTo(0, 0);
+}
+function listOrders() {
+  const all = saved(), open = all.filter(x => x.status === 'Active').length;
+  $('counts').textContent = `${open} active, ${all.length - open} completed`;
+  $('list').replaceChildren(...(all.length ? all.map(x => el('button', `${x.item}, ₦${x.naira.toLocaleString()} (${x.status})`, {
+    className: 'alt row', onclick: () => { if (location.hash === '#o=' + x.o) show('order'); else location.hash = 'o=' + x.o; }
+  })) : [el('p', 'No orders yet. Protect a payment to start one.')]));
+}
+function remember() {
+  const entry = { o: encode(order), item: order.item, naira: order.naira, escrow: order.escrow, status: closed ? DONE[outcome] || 'Closed' : 'Active' };
+  store.set('holdam-orders', [entry, ...saved().filter(x => x.escrow !== entry.escrow)].slice(0, 30));
+}
+async function wallet() {
+  const code = store.get('holdam-code');
+  if (!code) { $('balance').textContent = 'No wallet yet.'; return; }
+  $('code').value = code;
+  const account = await server.loadAccount(code);
+  $('balance').textContent = 'Balance: ' + Number(account.balances.find(b => b.asset_type === 'native').balance).toLocaleString() + ' test XLM';
+}
+async function timeline() {
+  try {
+    const { records } = await server.transactions().forAccount(order.escrow).order('asc').limit(10).call();
+    $('timeline').replaceChildren(...records.map((r, i) => {
+      const last = closed && i === records.length - 1;
+      const row = el('li', (i === 0 ? 'Escrow created' : last ? DONE[outcome] || 'Closed' : i === 1 ? 'Money locked' : 'Activity') + ', ' + new Date(r.created_at).toLocaleString() + ' ');
+      row.append(el('a', short(r.hash), { href: EXPLORER + 'tx/' + r.hash, target: '_blank', rel: 'noopener' }));
+      return row;
+    }));
+  } catch { $('timeline').replaceChildren(el('li', 'Could not load the timeline. Use the Stellar link above.')); }
+}
+
 async function openOrder() {
   const params = new URLSearchParams(location.hash.slice(1));
   if (!params.get('o')) return;
@@ -126,12 +167,14 @@ async function openOrder() {
   const kind = params.get('k');
   if (kind === 'Release' || kind === 'Refund') txs[kind] = core.readSigned(order, kind, params.get('x'));
   role = ROLES.find(r => keys[order.keys[r]]) || null;
+  remember(); show('order'); await timeline();
 }
 
 async function submit(tx, message, kind) {
   const result = await server.submitTransaction(tx);
   closed = true; outcome = kind;
   log(message, result.hash);
+  remember(); await timeline();
 }
 
 async function approve(kind) {
@@ -187,6 +230,15 @@ function render() {
   const signed = outcome ? core.signedBy(order, txs[outcome]) : approvals.flat();
   $('seals').replaceChildren(...ROLES.map(r => el('li', r, { className: signed.includes(r) ? 'on' : '' })));
 
+  $('result').hidden = !closed;
+  $('result').textContent = closed ? '✓ ' + (DONE[outcome] || 'Order closed') : '';
+  $('parties').replaceChildren(...ROLES.flatMap(r => [el('dt', r + (keys[order.keys[r]] ? ' (on this phone)' : '')), el('dd', short(order.keys[r]))]));
+  $('guide').textContent = closed ? '' : {
+    Buyer: 'Got your item and it’s right? Approve paying the seller. Problem? Approve a refund and ask the referee.',
+    Seller: 'Deliver the item, then approve payment. Buyer silent? Ask the referee before the deadline.',
+    Referee: 'Hear both sides, then approve the fair outcome. Your approval plus one other decides it.'
+  }[role] || '';
+
   const actions = [];
   for (const kind of ['Release', 'Refund']) {
     const signers = core.signedBy(order, txs[kind]);
@@ -217,6 +269,17 @@ if (window.StellarSdk) {
   $('getCode').onclick = () => run(myCode);
   $('new').onclick = () => { location.href = location.pathname; };
   window.addEventListener('hashchange', () => { if (!busy) run(openOrder); });
+  document.querySelectorAll('[data-go]').forEach(n => { n.onclick = () => show(n.dataset.go); });
+  $('join').onclick = () => {
+    const link = $('joinLink').value.trim(), at = link.indexOf('#o=');
+    if (at < 0) log('That is not a HoldAm order link.'); else location.hash = link.slice(at + 1);
+  };
+  document.querySelectorAll('[data-demo]').forEach(n => { n.onclick = () => {
+    const v = n.dataset.demo, flow = $('flow');
+    flow.dataset.at = v;
+    $('demoText').textContent = { 0: 'Buyer’s money is now locked.', 50: 'Two approved: the seller is paid.', '-1': 'Two approved: the buyer gets it back.' }[v];
+  }; });
+  show('home');
   run(openOrder);
 } else {
   log('Could not load the Stellar library. Check your connection and reload.');

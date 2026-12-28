@@ -8,22 +8,19 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-<div class="brand">HoldAm</div>
-<h1>Pay the vendor without paying on blind trust.</h1>
-<p>Your money is locked on Stellar. It takes two of these three people to move it.</p>
-<ul class="seals" aria-label="Any two of three"><li class="on">Buyer</li><li class="on">Seller</li><li>Referee</li></ul>
-<p>Testnet demo with no real money. ₦500 = 1 test XLM, a fixed demo rate.</p>
-</header>
+<header><div class="brand">HoldAm</div><span>Stellar testnet</span></header>
 <main>
-<section class="setup">
-  <h2>Selling or refereeing?</h2>
-  <button id="getCode" class="alt">Get my code</button>
-  <input id="code" readonly aria-label="My code">
-</section>
-
-<section class="setup">
-  <h2>Buying</h2>
+<div data-view="home">
+<div class="hero"><h1>Buy and sell online without having to trust blindly.</h1>
+<p>Lock the price. It moves only when two of buyer, seller and referee agree.</p>
+<button data-go="new">Protect a payment</button><button class="alt" data-go="wallet">I’m selling or refereeing</button></div>
+<section><h2>See how the money moves</h2>
+<div id="flow"><span>Buyer</span><span>Locked</span><span>Seller</span><i></i></div>
+<div class="pair"><button class="alt" data-demo="0">Lock</button><button class="alt" data-demo="50">Release</button><button class="alt" data-demo="-1">Refund</button></div>
+<p id="demoText">An illustration. Tap Lock to start.</p></section>
+<p class="fine">Demo only: no real money. ₦500 = 1 test XLM.</p>
+</div>
+<div data-view="new"><section><h2>Protect a payment</h2>
   <label>Item <input id="item" maxlength="60" value="Black sneakers, size 43"></label>
   <label>Price in ₦ <input id="naira" type="number" value="25000" min="500" step="500"></label>
   <label>Refund deadline
@@ -36,33 +33,30 @@
   <label>Seller's code <input id="seller" placeholder="Empty = one-phone demo"></label>
   <label>Referee's code <input id="referee" placeholder="Empty = one-phone demo"></label>
   <button id="create">Lock the money</button>
-</section>
-
-<section id="order" hidden>
+</section></div>
+<div data-view="orders"><section><h2>Your orders</h2><p id="counts"></p><div id="list"></div><p class="fine">Saved on this phone. Status is as of when you last opened each order.</p></section></div>
+<div data-view="wallet"><section><h2>Test wallet</h2><p>A practice key kept in this browser. It is not safe for real money.</p><p id="balance"></p>
+<button id="getCode">Get my code</button><input id="code" readonly aria-label="My code"></section>
+<section><h2>Join an order</h2><label>Paste the order link<input id="joinLink" inputmode="url"></label><button id="join">Open order</button></section></div>
+<div data-view="order"><div id="result" role="status" hidden></div><section id="order" hidden>
   <p id="status" role="status"></p>
   <h2 id="summary"></h2>
   <ul class="seals" id="seals" aria-label="Approvals"></ul>
   <p id="deadline"></p>
   <p><a id="escrowLink" target="_blank" rel="noopener">See the locked account on Stellar</a></p>
+  <dl id="parties"></dl>
   <div id="tabs"></div>
   <p id="who"></p>
+  <p id="guide"></p>
   <div id="actions"></div>
   <button id="new" class="alt">New order</button>
 </section>
-
-<section><h2>Activity</h2><div id="log" aria-live="polite">Nothing yet.</div></section>
-
-<section class="plain">
-  <h2>What this can't do</h2>
-  <ul>
-    <li>Stellar can't see a delivery. People decide; the network only enforces the rule.</li>
-    <li>The referee must be someone both sides trust.</li>
-    <li>Delivered but the buyer is silent? The seller needs the referee <b>before</b> the deadline.</li>
-  </ul>
-</section>
-
+<section><h2>Timeline on Stellar</h2><ol id="timeline"></ol></section></div>
+<section class="plain"><h2>Messages</h2><div id="log" aria-live="polite">Nothing yet.</div></section>
 <div id="busy" role="status">Talking to Stellar. Keep this page open.</div>
 </main>
+<nav><button data-go="home">Home</button><button data-go="new">New order</button><button data-go="orders">Orders</button><button data-go="wallet">Wallet</button></nav>
+
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/stellar-sdk/13.3.0/stellar-sdk.min.js"></script>
 <script src="core.js"></script>
