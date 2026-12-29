@@ -107,6 +107,7 @@ async function createOrder() {
         .addOperation(S.Operation.accountMerge({ destination: people.Buyer })).setTimeout(60).build();
       undo.sign(escrow); await server.submitTransaction(undo);
       log('Locking failed. The test money went back to the buyer.');
+      store.set('holdam-orders', (store.get('holdam-orders') || []).filter(x => x.escrow !== source));
     } catch { log('Could not confirm the lock. Open the order from Orders to check.'); }
     throw error;
   }
@@ -389,5 +390,7 @@ if (window.StellarSdk) {
   show('home');
   run(openOrder);
 } else {
+  document.querySelectorAll('[data-view]').forEach(n => { n.hidden = n.dataset.view !== 'home'; });
+  document.querySelectorAll('button').forEach(n => { n.disabled = true; });
   log('Could not load the Stellar library. Check your connection and reload.');
 }
