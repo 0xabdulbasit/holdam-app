@@ -23,19 +23,21 @@
 </div>
 <div data-view="new"><section><h2>Protect a payment</h2>
 <p>Buying on WhatsApp or Instagram? Ask the seller and a trusted person for their codes. To try alone, leave both empty.</p>
-<div class="pair"><button type="button" class="alt" id="askSeller">Invite seller</button><button type="button" class="alt" id="askReferee">Invite referee</button></div>
+<div class="pair"><button type="button" class="alt" id="askSeller">Ask seller for code</button><button type="button" class="alt" id="askReferee">Ask referee for code</button></div>
   <label>Item <input id="item" maxlength="60" value="Black sneakers, size 43"></label>
   <label>Price in ₦ <input id="naira" type="number" value="25000" min="500" step="500"></label>
   <label>Refund deadline
     <select id="wait">
-      <option value="300">5 minutes (demo)</option>
+      
+      <option value="604800">7 days (recommended)</option>
       <option value="86400">1 day</option>
-      <option value="604800">7 days</option>
+      <option value="300">5 minutes (testing only)</option>
     </select>
   </label>
   <label>Seller's code <input id="seller" placeholder="Empty = one-phone demo"></label>
   <label>Referee's code <input id="referee" placeholder="Empty = one-phone demo"></label>
-  <button id="create">Lock the money</button>
+  <p class="fine">After the deadline anyone with the order can send the money back to the buyer, even if goods were delivered. Sellers: get approval, or involve the referee, before then.</p>
+<button id="create">Lock the money</button>
 </section></div>
 <div data-view="orders"><section><h2>Your orders</h2><p id="counts"></p><div id="list"></div><p class="fine">Saved on this phone. Status is as of when you last opened each order.</p></section></div>
 <div data-view="wallet"><section><h2>My HoldAm code</h2><p>Selling or refereeing? Get your code and send it to the buyer. Use the same browser (Chrome is best) when you open the order, not the one inside WhatsApp or Instagram.</p><p id="balance"></p>
@@ -59,7 +61,7 @@
   <div id="actions"></div>
   <button id="new" class="alt">New order</button>
 </section>
-<section><h2>Dispute center</h2><div id="case"></div>
+<section><h2>Dispute note</h2><div id="case"></div>
 <label id="whyLabel">What went wrong?<input id="why" maxlength="140" placeholder="e.g. Wrong size delivered"></label>
 <button class="alt" id="raise">Sign and send this statement</button></section>
 <section><h2>Proof</h2><p id="proof"></p><button class="alt" id="check">Check the lock on Stellar now</button><button class="alt" id="copy">Copy proof</button></section>

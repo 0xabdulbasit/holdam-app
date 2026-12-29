@@ -5,7 +5,7 @@ const NAIRA_PER_XLM = 500; // fixed demo rate, not a market price
 const $ = id => document.getElementById(id);
 let S, server, core;
 let keys = {};   // secrets held by THIS device, by public key
-let order = null, txs = {}, role = null, busy = false, closed = false, outcome = '';
+let order = null, txs = {}, role = null, busy = false, closed = false, outcome = '', evidence = null;
 
 const store = {
   get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
@@ -81,7 +81,8 @@ async function createOrder() {
     .addOperation(S.Operation.createAccount({ destination: escrow.publicKey(), startingBalance: String(amount + RESERVE) }))
     .setTimeout(120).build();
   open.sign(buyer);
-  await server.submitTransaction(open);
+  store.set('holdam-pending', [...(store.get('holdam-pending') || []), { escrow: escrow.publicKey(), buyer: people.Buyer, at: Date.now() }]);
+  await send(open);
 
   const draft = {
     item, naira, amount, keys: people, escrow: escrow.publicKey(),
@@ -98,19 +99,10 @@ async function createOrder() {
   const tx = lock.setTimeout(120).build();
   tx.sign(buyer, escrow);
   let result;
-  store.set('holdam-orders', [{ o: encode(draft), item, naira, escrow: draft.escrow, status: 'Active' }, ...(store.get('holdam-orders') || [])]);
+  store.set('holdam-orders', [{ o: encode(draft), item, naira, escrow: draft.escrow, status: 'Unconfirmed' }, ...(store.get('holdam-orders') || [])]);
   try { result = await send(tx); }
-  catch (error) {
-    // Lock failed, so the escrow still obeys its own key: return the test money.
-    try {
-      const undo = new S.TransactionBuilder(await server.loadAccount(source), network)
-        .addOperation(S.Operation.accountMerge({ destination: people.Buyer })).setTimeout(60).build();
-      undo.sign(escrow); await server.submitTransaction(undo);
-      log('Locking failed. The test money went back to the buyer.');
-      store.set('holdam-orders', (store.get('holdam-orders') || []).filter(x => x.escrow !== source));
-    } catch { log('Could not confirm the lock. Open the order from Orders to check.'); }
-    throw error;
-  }
+  catch (error) { await recover(); throw error; }
+  store.set('holdam-pending', (store.get('holdam-pending') || []).filter(x => x.escrow !== source));
   delete keys[source]; store.set('holdam-keys', keys); // it has no power now
 
   log('Locked. No single person can move the money.', result.hash);
@@ -121,11 +113,30 @@ async function createOrder() {
 // Only a closing transaction identical to one we build from this link counts.
 async function readOutcome(o) {
   const { records } = await server.transactions().forAccount(o.escrow).order('desc').limit(10).call();
-  const hex = tx => tx.hash().toString('hex');
-  const known = { [hex(core.ending(o, 'Release'))]: 'Release', [hex(core.ending(o, 'Refund'))]: 'Refund', [hex(core.timeoutRefund(o))]: 'Refund' };
-  const match = records.find(r => r.successful !== false && known[r.hash]);
-  if (!match) throw new Error('This closed order cannot be verified against Stellar. Do not trust the link.');
-  return known[match.hash];
+  const found = core.closing(o, records);
+  if (!found) throw new Error('This closed order cannot be verified against Stellar. Do not trust the link.');
+  return found;
+}
+const dropOrder = escrow => store.set('holdam-orders', (store.get('holdam-orders') || []).filter(x => x.escrow !== escrow));
+// Return test money from any funding that was interrupted before the lock.
+async function recover() {
+  for (const p of store.get('holdam-pending') || []) {
+    try {
+      let account = null;
+      try { account = await server.loadAccount(p.escrow); } catch (e) { if (e?.response?.status !== 404) throw e; }
+      const next = core.recovery(account, p.escrow, (Date.now() - p.at) / 1000);
+      if (next === 'wait') continue;
+      if (next === 'return') {
+        const undo = new S.TransactionBuilder(account, { fee: '1000', networkPassphrase: S.Networks.TESTNET })
+          .addOperation(S.Operation.accountMerge({ destination: p.buyer })).setTimeout(60).build();
+        undo.sign(pairFor(p.escrow));
+        await send(undo);
+        log('An unfinished order was not locked. Its test money went back to the buyer key.');
+      }
+      if (next !== 'locked') dropOrder(p.escrow);
+      store.set('holdam-pending', store.get('holdam-pending').filter(x => x.escrow !== p.escrow));
+    } catch { log('An unfinished order could not be checked. It will be retried when you reopen HoldAm.'); }
+  }
 }
 // A lost connection does not mean failure: ask Stellar before saying so.
 async function send(tx) {
@@ -149,7 +160,7 @@ function show(view) {
   scrollTo(0, 0);
 }
 function listOrders() {
-  const all = saved(), open = all.filter(x => x.status === 'Active').length;
+  const all = saved(), open = all.filter(x => ['Active', 'Unconfirmed'].includes(x.status)).length;
   $('counts').textContent = `${open} active, ${all.length - open} completed`;
   $('list').replaceChildren(...(all.length ? all.map(x => el('button', `${x.item}, ₦${x.naira.toLocaleString()} (${x.status})`, {
     className: 'alt row', onclick: () => { if (location.hash === '#o=' + x.o) show('order'); else location.hash = 'o=' + x.o; }
@@ -213,24 +224,26 @@ function tick() {
 function trust() {
   const signed = { Release: core.signedBy(order, txs.Release), Refund: core.signedBy(order, txs.Refund) };
   const kind = (closed && outcome) || picked || (signed.Refund.length > signed.Release.length ? 'Refund' : 'Release');
-  const who = signed[kind], goal = kind === 'Release' ? 'pay the seller' : 'refund the buyer';
+  const who = closed ? evidence?.by || [] : signed[kind], goal = kind === 'Release' ? 'pay the seller' : 'refund the buyer';
   ROLES.forEach((r, i) => ['n', 'l'].forEach(p => $(p + i).classList.toggle('on', who.includes(r))));
   $('count').textContent = closed ? '✓' : Math.min(who.length, 2) + '/2';
   ['Release', 'Refund'].forEach(k => $('see' + k).setAttribute('aria-pressed', k === kind));
-  $('need').textContent = closed ? (DONE[outcome] || 'Closed') + '. See the receipt below.' :
+  $('need').textContent = closed ? (DONE[outcome] || 'Closed') + '. ' + (!evidence ? 'Signers not read from Stellar yet.' :
+    evidence.timeout ? 'Sent after the deadline with no signatures. Nobody approved it then; it was pre-set when the money was locked.' :
+    'Stellar recorded signatures from the ' + evidence.by.join(' and ') + ' keys. This shows which keys signed, not who held the phone.') :
     who.length >= 2 ? 'Threshold reached to ' + goal + '. Waiting for Stellar.' :
-    who.length ? `${who[0]} approved to ${goal}. One of ${ROLES.filter(r => r !== who[0]).join(' or ')} must also approve.` :
+    who.length ? `On this phone or link: ${who[0]} signed to ${goal}. One of ${ROLES.filter(r => r !== who[0]).join(' or ')} must also approve.` :
     'No approvals yet. Any two can ' + goal + '.';
   $('parties').replaceChildren(...ROLES.map(r => {
     const key = order.keys[r], seen = saved().filter(x => { try { return decode(x.o).keys[r] === key; } catch { return false; } }).length;
-    const said = ['Release', 'Refund'].filter(k => signed[k].includes(r)).map(k => k === 'Release' ? 'approved paying seller' : 'approved refund').join(', ');
-    const row = el('p', `${r}${keys[key] ? ' (this phone)' : ''}: ${said || (closed ? 'see receipt' : 'no approval seen here')}. In ${seen} order(s) saved on this phone. `);
+    const said = closed ? (who.includes(r) ? 'signature recorded on Stellar' : 'no signature on the closing transaction') : ['Release', 'Refund'].filter(k => signed[k].includes(r)).map(k => k === 'Release' ? 'approved paying seller' : 'approved refund').join(', ');
+    const row = el('p', `${r}${keys[key] ? ' (this phone)' : ''}: ${said || 'no approval seen here'}. In ${seen} order(s) saved on this phone. `);
     row.append(el('a', short(key), { href: EXPLORER + 'account/' + key, target: '_blank', rel: 'noopener' }));
     return row;
   }));
   const c = readCase(store.get(caseKey()));
   $('case').replaceChildren(el('p', c ? `${c.role} raised: “${c.why}” (signature verified)` : 'No dispute on this phone.'),
-    el('p', closed ? 'The order is closed, so no action remains.' : c ? 'Next: the referee hears both sides. Money moves only with two approvals, or by the deadline refund. A statement alone moves nothing.' : 'Raising one records a signed statement and shares it by link. It is not stored on Stellar and does not freeze the money or stop the deadline.'));
+    el('p', closed ? 'The order is closed, so no action remains.' : c ? 'Next: the referee hears both sides. Money moves only with two approvals, or by the deadline refund. A statement alone moves nothing.' : 'This is only a signed note shared by link. Nobody is notified unless you send it, and HoldAm does not decide disputes. It is not stored on Stellar and does not freeze the money or stop the deadline.'));
   $('why').disabled = $('raise').disabled = busy || closed || !role;
   $('proof').textContent = `Status: ${closed ? DONE[outcome] || 'Closed' : 'Locked'}. Escrow account (not a smart contract): ${order.escrow}`;
   tick();
@@ -240,12 +253,12 @@ async function openOrder() {
   const params = new URLSearchParams(location.hash.slice(1));
   if (!params.get('o')) return;
   const next = decode(params.get('o'));
-  closed = false; outcome = '';
+  closed = false; outcome = ''; evidence = null;
   let account;
   try { account = await server.loadAccount(next.escrow); }
   catch (e) { if (e?.response?.status !== 404) throw e; closed = true; }
   if (account && !core.verify(next, account)) throw new Error('This order link does not match what is on Stellar. Do not trust it.');
-  if (closed) outcome = await readOutcome(next);
+  if (closed) { evidence = await readOutcome(next); outcome = evidence.kind; }
   order = next;
   txs = { Release: core.ending(order, 'Release'), Refund: core.ending(order, 'Refund') };
   const kind = params.get('k');
@@ -260,7 +273,8 @@ async function openOrder() {
 
 async function submit(tx, message, kind) {
   const result = await send(tx);
-  closed = true; outcome = kind;
+  closed = true; outcome = kind; evidence = null;
+  try { evidence = await readOutcome(order); } catch { log('Sent. Reopen the order to read who signed from Stellar.'); }
   log(message, result.hash);
   remember(); await timeline();
 }
@@ -388,7 +402,7 @@ if (window.StellarSdk) {
   const online = () => { $('offline').hidden = navigator.onLine; };
   addEventListener('online', online); addEventListener('offline', online); online();
   show('home');
-  run(openOrder);
+  run(async () => { await recover(); await openOrder(); });
 } else {
   document.querySelectorAll('[data-view]').forEach(n => { n.hidden = n.dataset.view !== 'home'; });
   document.querySelectorAll('button').forEach(n => { n.disabled = true; });

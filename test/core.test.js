@@ -69,3 +69,25 @@ test('hidden signers, extra entries and a wrong sequence are refused', () => {
 });
 test('a shown price that differs from the locked amount is refused', () =>
   assert.ok(!core.verify({ ...order, amount: 1 }, account())));
+test('signers come from recorded signatures only', () => {
+  const hash = core.ending(order, 'Release').hash().toString('hex');
+  const K = { fromPublicKey: id => ({ verify: (h, sig) => sig.toString() === id }) };
+  const found = create({ ...S, Keypair: K }).closing(order, [{ hash, signatures: ['B', 'S'].map(k => Buffer.from(k).toString('base64')) }]);
+  assert.deepStrictEqual(found.by, ['Buyer', 'Seller']);
+  assert.strictEqual(core.closing(order, [{ hash: 'other' }]), null);
+});
+test('interrupted funding is returned, kept or waited on correctly', () => {
+  const signer = weight => ({ signers: [{ key: 'E', weight }] });
+  assert.strictEqual(core.recovery(signer(1), 'E', 0), 'return');
+  assert.strictEqual(core.recovery(signer(0), 'E', 0), 'locked');
+  assert.strictEqual(core.recovery(null, 'E', 10), 'wait');
+  assert.strictEqual(core.recovery(null, 'E', 999), 'drop');
+});
+test('closing works when the SDK returns plain Uint8Array hashes', () => {
+  const plain = data => new Uint8Array(hash(data));
+  class B2 extends Builder { build() { const t = super.build(); return { ...t, hash: () => plain(JSON.stringify(t.body)) }; } }
+  const K = { fromPublicKey: id => ({ verify: (h, sig) => Buffer.from(sig).toString() === id }) };
+  const c = create({ ...S, hash: plain, Memo: { hash: h => Buffer.from(h).toString('hex') }, StrKey: { encodePreAuthTx: h => 'T' + Buffer.from(h).toString('hex') }, TransactionBuilder: B2, Keypair: K });
+  const id = Buffer.from(c.ending(order, 'Release').hash()).toString('hex');
+  assert.deepStrictEqual(c.closing(order, [{ hash: id, signatures: [Buffer.from('B').toString('base64')] }]).by, ['Buyer']);
+});

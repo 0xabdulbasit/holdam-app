@@ -63,7 +63,7 @@
     function readSigned(o, kind, xdr) {
       const expected = ending(o, kind);
       const tx = S.TransactionBuilder.fromXDR(xdr, S.Networks.TESTNET);
-      if (tx.hash().toString('hex') !== expected.hash().toString('hex')) {
+      if (hex(tx.hash()) !== hex(expected.hash())) {
         throw new Error('This link was altered. Do not sign it.');
       }
       const signatures = tx.signatures || [];
@@ -78,7 +78,32 @@
       return tx.signatures.some(s => key.verify(tx.hash(), s.signature()));
     });
 
-    return { timeoutRefund, ending, verify, readSigned, signedBy };
+    // Newer SDKs return a plain Uint8Array, whose toString('hex') is not hex.
+    const hex = b => b.constructor === Uint8Array ? Array.from(b, x => x.toString(16).padStart(2, '0')).join('') : b.toString('hex');
+    const fromBase64 = (s, like) => like.constructor === Uint8Array ? Uint8Array.from(atob(s), c => c.charCodeAt(0)) : like.constructor.from(s, 'base64');
+
+    // Read who authorised a closed order from what Stellar recorded, never from page state.
+    function closing(o, records) {
+      const built = [['Release', ending(o, 'Release')], ['Refund', ending(o, 'Refund')], ['Refund', timeoutRefund(o), true]];
+      for (const record of records) {
+        const found = built.find(([, tx]) => hex(tx.hash()) === record.hash);
+        if (!found || record.successful === false) continue;
+        const [kind, tx, timeout = false] = found;
+        const bytes = (record.signatures || []).map(s => fromBase64(s, tx.hash()));
+        const by = ROLES.filter(r => bytes.some(b => S.Keypair.fromPublicKey(o.keys[r]).verify(tx.hash(), b)));
+        return { kind, timeout, by };
+      }
+      return null;
+    }
+
+    // What to do with an order whose funding may have been interrupted.
+    function recovery(account, escrow, age) {
+      if (!account) return age > 180 ? 'drop' : 'wait';
+      const own = account.signers.find(s => s.key === escrow);
+      return own && own.weight > 0 ? 'return' : 'locked';
+    }
+
+    return { closing, recovery, timeoutRefund, ending, verify, readSigned, signedBy };
   }
 
   const api = { ROLES, RESERVE, encode, decode, create };
