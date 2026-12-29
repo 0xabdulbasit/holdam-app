@@ -56,7 +56,7 @@ const steps = [
       S.Operation.setOptions({ source, masterWeight: 0, lowThreshold: 2, medThreshold: 2, highThreshold: 2 })]);
     lock.sign(pairs.Buyer, escrow);
     const result = await server.submitTransaction(lock);
-    order = draft;
+    order = draft; state('Locked');
     note('500 test coins (₦250,000 at a made-up demo rate) are locked. Two of three must approve. After 24 hours the buyer’s refund can be sent.', result.hash);
   }],
   ['5. Check it is funded', 'LIVE testnet', async () => {

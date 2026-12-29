@@ -24,9 +24,12 @@ Tests: `node --test`. They use a stand-in SDK, so they check HoldAm's logic, not
 - The chain cannot see deliveries. The referee must be trusted.
 - After delivery, a seller facing a silent buyer needs the referee before the deadline. After it, anyone can trigger the refund.
 - Any two of the three can act together against the third.
-- If the second step of creating an order fails, the test funds stay in an unfinished account.
 
 ## Testnet proof
 - Lock: `0928581e7c0f22216b1f25547ec2e4d05154aa825a7dc44d5782aea038f98456`
 - Pay seller: `be31470370c8c8f1bcebe04d5d1859ae3b2a77f11a3b3739b269cfe790acddd0`
 - Deadline refund: `27c0c4dcebe4809c169225e20a445bbc697cb332e139d79abca7995a71571ed8`
+
+## Try it
+- App: https://0xabdulbasit.github.io/holdam-app/
+- Judge demo: https://0xabdulbasit.github.io/holdam-app/demo.html
