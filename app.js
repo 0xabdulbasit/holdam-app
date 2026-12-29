@@ -25,8 +25,8 @@ function explain(error) {
   const codes = error?.response?.data?.extras?.result_codes;
   if (!codes) return error.message || String(error);
   const all = [codes.transaction, ...(codes.operations || [])];
-  if (all.some(c => c.endsWith('bad_auth'))) return 'REJECTED by Stellar: one signature is not enough. The money did not move.';
-  if (all.includes('tx_too_early')) return 'REJECTED by Stellar: the refund deadline has not passed yet.';
+  if (all.some(c => c.endsWith('bad_auth'))) return 'Blocked: one person cannot move the money. It is still locked.';
+  if (all.includes('tx_too_early')) return 'Not yet: the deadline has not passed, so the money is still locked.';
   if (all.includes('tx_bad_seq')) return 'This order has already moved. Reopen it to see the result.';
   return 'Stellar rejected it: ' + all.join(', ');
 }
@@ -285,6 +285,10 @@ async function steal() {
 const shareLink = (kind) => location.origin + location.pathname + '#' +
   new URLSearchParams({ o: encode(order), ...(kind && { k: kind, x: txs[kind].toXDR() }), ...(store.get(caseKey()) && { d: encode(store.get(caseKey())) }) });
 
+const whatsapp = text => window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+async function copy(text) { await navigator.clipboard.writeText(text); log('Copied. Paste it into your chat.'); }
+const details = () => `HoldAm practice order: ${order.item}, ₦${order.naira.toLocaleString('en-NG')}. Deadline: ${new Date(order.deadline * 1000).toLocaleString('en-NG')}. Open in Chrome to check it: ${shareLink()}`;
+const invite = who => whatsapp(`Please be the ${who} for my HoldAm practice order. Open ${location.origin + location.pathname} in Chrome, tap Wallet, then “Get my code”, and send me the code.`);
 async function share(link) {
   if (navigator.share) await navigator.share({ title: 'HoldAm order', url: link });
   else window.open('https://wa.me/?text=' + encodeURIComponent(link), '_blank', 'noopener');
@@ -301,7 +305,7 @@ function render() {
   document.body.classList.toggle('busy', busy);
   if (!order) return;
 
-  $('summary').textContent = `${order.item}: ₦${order.naira.toLocaleString()} (${order.amount} test XLM)`;
+  $('summary').textContent = `${order.item}: ₦${order.naira.toLocaleString('en-NG')} (${order.amount} test coins)`;
   $('escrowLink').href = EXPLORER + 'account/' + order.escrow;
 
   const mine = ROLES.filter(r => keys[order.keys[r]]);
@@ -325,19 +329,23 @@ function render() {
     Referee: 'Hear both sides, then approve the fair outcome. Your approval plus one other decides it.'
   }[role] || '';
 
+  $('paid').hidden = closed;
+  $('paid').textContent = `✓ Checked on Stellar when opened: ₦${order.naira.toLocaleString('en-NG')} (practice money) is locked. Don’t rely on screenshots. Open the link yourself and check the address is ${location.host}.`;
   trust();
   const actions = [];
   for (const kind of ['Release', 'Refund']) {
     const signers = core.signedBy(order, txs[kind]);
     const label = kind === 'Release' ? 'pay the seller' : 'refund the buyer';
+    const action = kind === 'Release' ? 'Approve payment release' : role === 'Buyer' ? 'Request your money back' : 'Approve money back to buyer';
     if (signers.length) actions.push(el('p', signers.join(' and ') + ' approved: ' + label));
     if (signers.length >= 2 && !closed) actions.push(button('Send again: ' + label, () => run(() => submit(txs[kind], 'Sent.', kind))));
-    if (role && !signers.includes(role)) actions.push(button('Approve: ' + label, () => run(() => approve(kind))));
+    if (role && !signers.includes(role)) actions.push(button(action, () => run(() => approve(kind))));
     if (signers.length === 1 && mine.length === 1) actions.push(button('Send my approval', () => run(() => share(shareLink(kind))), { className: 'alt' }));
   }
-  if (role) actions.push(button('Try to take the money alone', () => run(steal), { className: 'danger' }));
-  actions.push(button('Refund after deadline', () => run(() => submit(core.timeoutRefund(order), 'Deadline passed. Buyer refunded.', 'Refund')), { className: 'alt' }));
-  actions.push(button('Share this order', () => run(() => share(shareLink())), { className: 'alt', disabled: busy }));
+  if (role) actions.push(button('Test: try to move it alone', () => run(steal), { className: 'danger' }));
+  actions.push(button('Deadline passed? Get money back', () => run(() => submit(core.timeoutRefund(order), 'Deadline passed. Buyer refunded.', 'Refund')), { className: 'alt' }));
+  actions.push(button('Send on WhatsApp', () => whatsapp(details()), { className: 'alt', disabled: false }));
+  actions.push(button('Copy details (for Instagram DM)', () => run(() => copy(details())), { className: 'alt', disabled: false }));
   $('actions').replaceChildren(...actions);
 }
 
@@ -374,6 +382,10 @@ if (window.StellarSdk) {
     log('Proof copied.');
   });
   setInterval(tick, 1000);
+  $('askSeller').onclick = () => invite('seller');
+  $('askReferee').onclick = () => invite('referee');
+  const online = () => { $('offline').hidden = navigator.onLine; };
+  addEventListener('online', online); addEventListener('offline', online); online();
   show('home');
   run(openOrder);
 } else {
