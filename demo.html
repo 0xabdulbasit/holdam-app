@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HoldAm: judge demo</title><link rel="stylesheet" href="style.css">
+<style>#seals2{display:flex}#story li{padding:8px 0;overflow-wrap:anywhere}#error{color:#a32626}</style></head><body>
+<header><div class="brand">HoldAm demo</div><a href="./" style="color:#6ee7b7">Open the app</a></header>
+<main>
+<section><h2>HoldAm in under a minute</h2>
+<p><b>Problem:</b> buyers pay unfamiliar social vendors and hope; sellers get fake payment screenshots.</p>
+<p><b>Solution:</b> lock the money. Any two of buyer, seller and referee decide where it goes.</p>
+<p><b>What’s different:</b> no smart contract and no server. A refund is pre-approved for after a deadline, and anyone can check the record.</p>
+<p><b>How:</b> a static web page, native Stellar multisignature, testnet.</p></section>
+<section><h2>Smartphone, ₦250,000</h2>
+<p class="fine">Steps marked LIVE are real Stellar testnet transactions, using practice money. No step is simulated.</p>
+<p id="state" role="status">Not started</p><ul class="seals" id="seals2"><li id="dBuyer">Buyer</li><li id="dSeller">Seller</li><li id="dReferee">Referee</li></ul>
+<label id="choice" hidden>What arrived?<select id="outcome"><option value="Release">The right phone: pay the seller</option><option value="Refund">The wrong phone: refund the buyer</option></select></label>
+<p class="fine" id="where"></p><button id="next">Start</button><p id="error" role="alert"></p>
+<ol id="story"></ol></section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/stellar-sdk/13.3.0/stellar-sdk.min.js"></script>
+<script src="core.js"></script><script src="demo.js"></script>
+</body></html>
