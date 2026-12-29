@@ -33,6 +33,7 @@ const account = () => ({
     { key: 'E', weight: 0 },
     { key: S.StrKey.encodePreAuthTx(core.timeoutRefund(order).hash()), weight: 2 }],
   thresholds: { low_threshold: 2, med_threshold: 2, high_threshold: 2 },
+  sequence: '7', subentry_count: 4,
   balances: [{ asset_type: 'native', balance: '54' }]
 });
 
@@ -59,3 +60,12 @@ test('a half-signed transaction must match the order', () => {
   assert.ok(core.readSigned(order, 'Release', good));
   assert.throws(() => core.readSigned(order, 'Refund', good), /altered/);
 });
+test('hidden signers, extra entries and a wrong sequence are refused', () => {
+  const a = account();
+  a.signers.push({ key: 'ATTACKER', weight: 2 });
+  assert.ok(!core.verify(order, a));
+  assert.ok(!core.verify(order, { ...account(), subentry_count: 5 }));
+  assert.ok(!core.verify(order, { ...account(), sequence: '8' }));
+});
+test('a shown price that differs from the locked amount is refused', () =>
+  assert.ok(!core.verify({ ...order, amount: 1 }, account())));

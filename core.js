@@ -46,7 +46,12 @@
       const weight = key => (account.signers.find(s => s.key === key) || {}).weight || 0;
       const t = account.thresholds;
       const balance = Number(account.balances.find(b => b.asset_type === 'native').balance);
-      return new Set(ROLES.map(r => o.keys[r])).size === 3 &&
+      // No hidden signers or extra entries, and the closing transactions must still be usable.
+      return Number.isInteger(o.amount) && o.amount >= 1 && o.naira === o.amount * 500 &&
+        account.signers.filter(s => s.weight > 0).length === 4 &&
+        account.subentry_count === 4 && !account.num_sponsoring &&
+        account.sequence === o.sequence &&
+        new Set(ROLES.map(r => o.keys[r])).size === 3 &&
         ROLES.every(r => weight(o.keys[r]) === 1) &&
         weight(o.escrow) === 0 &&
         weight(S.StrKey.encodePreAuthTx(timeoutRefund(o).hash())) === 2 &&
@@ -60,6 +65,10 @@
       const tx = S.TransactionBuilder.fromXDR(xdr, S.Networks.TESTNET);
       if (tx.hash().toString('hex') !== expected.hash().toString('hex')) {
         throw new Error('This link was altered. Do not sign it.');
+      }
+      const signatures = tx.signatures || [];
+      if (signatures.length && signatures.length !== signedBy(o, tx).length) {
+        throw new Error('This link carries an unknown or duplicate signature.');
       }
       return tx;
     }

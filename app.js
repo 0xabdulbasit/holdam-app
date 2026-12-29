@@ -27,6 +27,7 @@ function explain(error) {
   const all = [codes.transaction, ...(codes.operations || [])];
   if (all.some(c => c.endsWith('bad_auth'))) return 'REJECTED by Stellar: one signature is not enough. The money did not move.';
   if (all.includes('tx_too_early')) return 'REJECTED by Stellar: the refund deadline has not passed yet.';
+  if (all.includes('tx_bad_seq')) return 'This order has already moved. Reopen it to see the result.';
   return 'Stellar rejected it: ' + all.join(', ');
 }
 
@@ -96,19 +97,43 @@ async function createOrder() {
   lock.addOperation(S.Operation.setOptions({ source, masterWeight: 0, lowThreshold: 2, medThreshold: 2, highThreshold: 2 }));
   const tx = lock.setTimeout(120).build();
   tx.sign(buyer, escrow);
-  const result = await server.submitTransaction(tx);
+  let result;
+  store.set('holdam-orders', [{ o: encode(draft), item, naira, escrow: draft.escrow, status: 'Active' }, ...(store.get('holdam-orders') || [])]);
+  try { result = await send(tx); }
+  catch (error) {
+    // Lock failed, so the escrow still obeys its own key: return the test money.
+    try {
+      const undo = new S.TransactionBuilder(await server.loadAccount(source), network)
+        .addOperation(S.Operation.accountMerge({ destination: people.Buyer })).setTimeout(60).build();
+      undo.sign(escrow); await server.submitTransaction(undo);
+      log('Locking failed. The test money went back to the buyer.');
+    } catch { log('Could not confirm the lock. Open the order from Orders to check.'); }
+    throw error;
+  }
+  delete keys[source]; store.set('holdam-keys', keys); // it has no power now
 
   log('Locked. No single person can move the money.', result.hash);
   location.hash = 'o=' + encode(draft);
   await openOrder();
 }
 
-// A closed account keeps its history, so anyone can check how it ended.
+// Only a closing transaction identical to one we build from this link counts.
 async function readOutcome(o) {
-  const { records } = await server.operations().forAccount(o.escrow).order('desc').limit(20).call();
-  if (records.some(r => r.type === 'payment' && r.from === o.escrow && r.to === o.keys.Seller)) return 'Release';
-  if (records.some(r => r.type === 'account_merge' && r.account === o.escrow && r.into === o.keys.Buyer)) return 'Refund';
-  return '';
+  const { records } = await server.transactions().forAccount(o.escrow).order('desc').limit(10).call();
+  const hex = tx => tx.hash().toString('hex');
+  const known = { [hex(core.ending(o, 'Release'))]: 'Release', [hex(core.ending(o, 'Refund'))]: 'Refund', [hex(core.timeoutRefund(o))]: 'Refund' };
+  const match = records.find(r => r.successful !== false && known[r.hash]);
+  if (!match) throw new Error('This closed order cannot be verified against Stellar. Do not trust the link.');
+  return known[match.hash];
+}
+// A lost connection does not mean failure: ask Stellar before saying so.
+async function send(tx) {
+  try { return await server.submitTransaction(tx); }
+  catch (error) {
+    const hash = tx.hash().toString('hex');
+    try { if ((await server.transactions().transaction(hash).call()).successful) return { hash }; } catch { /* not found */ }
+    throw error;
+  }
 }
 
 const DONE = { Release: 'Seller paid', Refund: 'Buyer refunded' };
@@ -233,7 +258,7 @@ async function openOrder() {
 }
 
 async function submit(tx, message, kind) {
-  const result = await server.submitTransaction(tx);
+  const result = await send(tx);
   closed = true; outcome = kind;
   log(message, result.hash);
   remember(); await timeline();
@@ -241,6 +266,7 @@ async function submit(tx, message, kind) {
 
 async function approve(kind) {
   const tx = txs[kind];
+  if (core.signedBy(order, tx).includes(role)) return;
   tx.sign(pairFor(order.keys[role]));
   const signers = core.signedBy(order, tx);
   if (signers.length < 2) { log(role + ' approved. One more person is needed.'); return; }
